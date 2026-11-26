@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEMO_SENTENCES } from '../data/presets';
+import type { CloudRelayStatus, RemoteMicMessage } from '../services/cloudRelay';
 import {
   probeRelayBackend,
   StudioSyncBridge,
@@ -129,13 +130,19 @@ function splitIntoChunks(
   });
 }
 
-export function useSubtitleEngine(settings: SubtitleSettings) {
+export function useSubtitleEngine(
+  settings: SubtitleSettings,
+  options: { roomId?: string } = {}
+) {
+  const roomId = options.roomId || '';
   const [groups, setGroups] = useState<SubtitlePhraseGroup[]>([]);
   const [activeWordIndex, setActiveWordIndex] = useState<number>(-1);
   const [isExiting, setIsExiting] = useState(false);
   const [isMicActive, setIsMicActive] = useState(false);
   const [isVoiceDetected, setIsVoiceDetected] = useState(false);
   const [isBridgeConnected, setIsBridgeConnected] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<CloudRelayStatus>('idle');
+  const [overlayConnected, setOverlayConnected] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [isDemoPlaying, setIsDemoPlaying] = useState(false);
   const [antiSleepActive, setAntiSleepActive] = useState(false);
@@ -154,6 +161,7 @@ export function useSubtitleEngine(settings: SubtitleSettings) {
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const bridgeRef = useRef<StudioSyncBridge | null>(null);
+  const remoteMicHandlerRef = useRef<(mic: RemoteMicMessage) => void>(() => {});
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
 
   const lastActivityMsRef = useRef<number>(0);
@@ -185,7 +193,14 @@ export function useSubtitleEngine(settings: SubtitleSettings) {
   const translateTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    bridgeRef.current = new StudioSyncBridge();
+    setOverlayConnected(false);
+    bridgeRef.current = new StudioSyncBridge({
+      role: 'studio',
+      roomId,
+      onCloudStatus: setCloudStatus,
+      onRemoteMic: (mic) => remoteMicHandlerRef.current(mic),
+      onOverlayJoined: () => setOverlayConnected(true),
+    });
     if (!getSpeechConstructor()) {
       setSpeechStatus('unsupported');
     }
@@ -201,7 +216,7 @@ export function useSubtitleEngine(settings: SubtitleSettings) {
       }
       bridgeRef.current?.close();
     };
-  }, []);
+  }, [roomId]);
 
   const broadcastNow = useCallback(
     (nextGroups: SubtitlePhraseGroup[], nextActiveIdx: number, exiting: boolean) => {
@@ -454,6 +469,10 @@ export function useSubtitleEngine(settings: SubtitleSettings) {
         const combined = mergeTokensWithoutOverlap(committedWordsRef.current, cleanTokens);
         applyPhraseTokens(combined, false);
       }
+    };
+
+    remoteMicHandlerRef.current = (mic) => {
+      handleBridgeText(mic.text, Boolean(mic.isFinal));
     };
 
     let bc: BroadcastChannel | null = null;
@@ -934,6 +953,8 @@ export function useSubtitleEngine(settings: SubtitleSettings) {
     isMicActive,
     isVoiceDetected,
     isBridgeConnected,
+    cloudStatus,
+    overlayConnected,
     isRecording,
     isDemoPlaying,
     antiSleepActive,

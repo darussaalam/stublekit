@@ -1,4 +1,9 @@
 import type { LiveBroadcastState, SubtitleSettings } from '../types';
+import {
+  CloudRoomRelay,
+  type CloudRelayStatus,
+  type RemoteMicMessage,
+} from './cloudRelay';
 import { getRelayBaseUrl, isKnownStaticHost, isTauriDesktop } from './tauriBridge';
 
 export const SYNC_CHANNEL_NAME = 'stublekit-sync-v1';
@@ -52,17 +57,42 @@ export function loadSavedLiveState(): LiveBroadcastState | null {
   }
 }
 
+export interface SyncBridgeOptions {
+  role?: 'studio' | 'overlay';
+  roomId?: string;
+  onCloudStatus?: (status: CloudRelayStatus) => void;
+  onRemoteMic?: (mic: RemoteMicMessage) => void;
+  onOverlayJoined?: () => void;
+}
+
 export class StudioSyncBridge {
   private channel: BroadcastChannel | null = null;
+  private cloudRelay: CloudRoomRelay | null = null;
   private lastRelayPost = 0;
   private pendingRelayTimer: number | null = null;
   private pendingPayload: LiveBroadcastState | null = null;
+  private cloudStateListener: ((state: LiveBroadcastState) => void) | null = null;
 
-  constructor() {
+  constructor(options: SyncBridgeOptions = {}) {
     if (typeof BroadcastChannel !== 'undefined') {
       this.channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
     }
     void probeRelayBackend();
+
+    const roomId = options.roomId?.trim() || '';
+    if (roomId && !isTauriDesktop()) {
+      this.cloudRelay = new CloudRoomRelay(roomId, options.role || 'studio', {
+        onStatusChange: options.onCloudStatus,
+        onRemoteMic: options.onRemoteMic,
+        onOverlayPresence: () => {
+          this.cloudRelay?.forceRepublishCurrent();
+          options.onOverlayJoined?.();
+        },
+        onState: (state) => {
+          this.cloudStateListener?.(state);
+        },
+      });
+    }
   }
 
   publish(state: LiveBroadcastState): void {
@@ -79,6 +109,8 @@ export class StudioSyncBridge {
     } catch {
       // Ignore storage errors
     }
+
+    this.cloudRelay?.publishState(state);
 
     if (relaySupportedCache !== true) return;
 
@@ -114,20 +146,24 @@ export class StudioSyncBridge {
   }
 
   subscribe(
-    onState: (state: LiveBroadcastState, transport: 'broadcast' | 'storage' | 'sse') => void
+    onState: (state: LiveBroadcastState, transport: 'broadcast' | 'storage' | 'sse' | 'cloud') => void
   ): () => void {
     let lastTimestamp = 0;
     let disposed = false;
 
     const emitIfNewer = (
       candidate: LiveBroadcastState | null | undefined,
-      transport: 'broadcast' | 'storage' | 'sse'
+      transport: 'broadcast' | 'storage' | 'sse' | 'cloud'
     ) => {
       if (!candidate || !candidate.settings) return;
       if (candidate.updatedAt >= lastTimestamp) {
         lastTimestamp = candidate.updatedAt;
         onState(candidate, transport);
       }
+    };
+
+    this.cloudStateListener = (state) => {
+      emitIfNewer(state, 'cloud');
     };
 
     const handleChannelMessage = (ev: MessageEvent<LiveBroadcastState>) => {
@@ -171,6 +207,7 @@ export class StudioSyncBridge {
 
     return () => {
       disposed = true;
+      this.cloudStateListener = null;
       this.channel?.removeEventListener('message', handleChannelMessage);
       window.removeEventListener('storage', handleStorage);
       eventSource?.close();
@@ -181,6 +218,8 @@ export class StudioSyncBridge {
     if (this.pendingRelayTimer !== null) {
       clearTimeout(this.pendingRelayTimer);
     }
+    this.cloudRelay?.close();
+    this.cloudRelay = null;
     this.channel?.close();
     this.channel = null;
   }

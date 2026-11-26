@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SOURCE_LANGUAGES } from '../data/presets';
+import { CloudRoomRelay, getOverlayRoomId } from '../services/cloudRelay';
 import { SYNC_CHANNEL_NAME } from '../services/syncBridge';
 import { getRelayBaseUrl, isKnownStaticHost } from '../services/tauriBridge';
 
@@ -22,6 +23,8 @@ export function MicBridgeView() {
   const [sourceLang, setSourceLang] = useState('id-ID');
   const [lastWords, setLastWords] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const roomId = useMemo(() => getOverlayRoomId(), []);
+  const cloudRelayRef = useRef<CloudRoomRelay | null>(null);
 
   const activeRef = useRef(false);
   activeRef.current = active;
@@ -31,10 +34,21 @@ export function MicBridgeView() {
     document.title = 'Stublekit Mic Bridge (Chrome Speech)';
   }, []);
 
+  useEffect(() => {
+    if (!roomId) return;
+    const relay = new CloudRoomRelay(roomId, 'mic', {});
+    cloudRelayRef.current = relay;
+    return () => {
+      relay.close();
+      cloudRelayRef.current = null;
+    };
+  }, [roomId]);
+
   const pushMicPayload = useCallback((text: string, isFinal: boolean) => {
     const clean = text.trim();
     if (!clean) return;
     setLastWords(clean);
+    cloudRelayRef.current?.publishRemoteMic(clean, isFinal);
     const payload = {
       type: 'remote-mic',
       text: clean,

@@ -39,6 +39,10 @@ import {
   WORD_FLOW_OPTIONS,
 } from './data/presets';
 import { useSubtitleEngine } from './hooks/useSubtitleEngine';
+import {
+  getOrCreateStudioRoomId,
+  regenerateStudioRoomId,
+} from './services/cloudRelay';
 import { loadSavedSettings, persistSettings } from './services/syncBridge';
 import {
   getNativeProcessStats,
@@ -99,11 +103,12 @@ function StudioController() {
   const [localFonts, setLocalFonts] = useState<string[]>([]);
   const desktopNative = useMemo(() => isTauriDesktop(), []);
   const [nativeStats, setNativeStats] = useState<NativeProcessStats | null>(null);
+  const [roomId, setRoomId] = useState<string>(() => getOrCreateStudioRoomId());
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
-  const engine = useSubtitleEngine(settings);
+  const engine = useSubtitleEngine(settings, { roomId });
   const engineRef = useRef(engine);
   engineRef.current = engine;
 
@@ -273,28 +278,35 @@ function StudioController() {
     return url.toString();
   }, []);
 
+  const encodedRoom = encodeURIComponent(roomId);
+
   const overlayUrl = useMemo(
-    () => (desktopNative ? `${NATIVE_RELAY_ORIGIN}/overlay` : `${webPageBase}?mode=overlay`),
-    [desktopNative, webPageBase]
+    () =>
+      desktopNative
+        ? `${NATIVE_RELAY_ORIGIN}/overlay`
+        : `${webPageBase}?mode=overlay&room=${encodedRoom}`,
+    [desktopNative, encodedRoom, webPageBase]
   );
   const streamlabsUrl = useMemo(
     () =>
       desktopNative
         ? `${NATIVE_RELAY_ORIGIN}/overlay?source=streamlabs`
-        : `${webPageBase}?mode=overlay&source=streamlabs`,
-    [desktopNative, webPageBase]
+        : `${webPageBase}?mode=overlay&source=streamlabs&room=${encodedRoom}`,
+    [desktopNative, encodedRoom, webPageBase]
   );
   const tiktokGreenUrl = useMemo(
     () =>
       desktopNative
         ? `${NATIVE_RELAY_ORIGIN}/overlay?bg=green`
-        : `${webPageBase}?mode=overlay&bg=green`,
-    [desktopNative, webPageBase]
+        : `${webPageBase}?mode=overlay&bg=green&room=${encodedRoom}`,
+    [desktopNative, encodedRoom, webPageBase]
   );
   const micBridgeUrl = useMemo(
     () =>
-      desktopNative ? `${NATIVE_RELAY_ORIGIN}/mic-bridge` : `${webPageBase}?micbridge=1`,
-    [desktopNative, webPageBase]
+      desktopNative
+        ? `${NATIVE_RELAY_ORIGIN}/mic-bridge`
+        : `${webPageBase}?micbridge=1&room=${encodedRoom}`,
+    [desktopNative, encodedRoom, webPageBase]
   );
 
   const copyToClipboard = async (text: string, label: string) => {
@@ -487,6 +499,19 @@ function StudioController() {
               <strong>
                 {settings.maxWords} kata ({settings.singleLine ? '1 Baris' : 'Multi-Baris'})
               </strong>
+              {!desktopNative && (
+                <>
+                  {' '}
+                  • Cloud:{' '}
+                  <strong>
+                    {engine.cloudStatus === 'connected'
+                      ? engine.overlayConnected
+                        ? `${roomId} (OBS Aktif)`
+                        : `${roomId} (Siap)`
+                      : engine.cloudStatus}
+                  </strong>
+                </>
+              )}
             </span>
           </div>
         </section>
@@ -1258,6 +1283,14 @@ function StudioController() {
         nativeStats={nativeStats}
         micBridgeUrl={micBridgeUrl}
         onOpenMicBridge={handleOpenMicBridge}
+        roomId={roomId}
+        cloudStatus={engine.cloudStatus}
+        overlayConnected={engine.overlayConnected}
+        onRotateRoomId={() => {
+          const next = regenerateStudioRoomId();
+          setRoomId(next);
+          showToast(`Room ID baru dibuat (${next}). Salin ulang URL Overlay ke OBS.`);
+        }}
       />
     </div>
   );

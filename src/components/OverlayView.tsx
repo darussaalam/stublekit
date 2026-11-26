@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_SETTINGS } from '../data/presets';
+import { type CloudRelayStatus, getOverlayRoomId } from '../services/cloudRelay';
 import {
   loadSavedLiveState,
   loadSavedSettings,
@@ -19,6 +20,8 @@ export function OverlayView() {
         ? 'dark'
         : 'transparent';
 
+  const roomId = useMemo(() => getOverlayRoomId(), []);
+  const [cloudStatus, setCloudStatus] = useState<CloudRelayStatus>('idle');
   const [bgMode, setBgMode] = useState<'transparent' | 'green' | 'dark'>(initialBg);
   const [settings, setSettings] = useState<SubtitleSettings>(() => {
     const saved = loadSavedLiveState();
@@ -43,7 +46,11 @@ export function OverlayView() {
   }, []);
 
   useEffect(() => {
-    const bridge = new StudioSyncBridge();
+    const bridge = new StudioSyncBridge({
+      role: 'overlay',
+      roomId,
+      onCloudStatus: setCloudStatus,
+    });
     const applyState = (incoming: LiveBroadcastState) => {
       setSettings(incoming.settings);
       setGroups(incoming.groups);
@@ -71,7 +78,7 @@ export function OverlayView() {
       unsubscribe();
       bridge.close();
     };
-  }, []);
+  }, [roomId]);
 
   const justifyPos =
     settings.overlayPosition === 'top'
@@ -117,6 +124,23 @@ export function OverlayView() {
         >
           Gelap
         </button>
+        {roomId && (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              padding: '0 8px',
+              fontSize: '0.7rem',
+              fontWeight: 800,
+              color: '#111113',
+              background: cloudStatus === 'connected' ? '#a3e635' : '#fde047',
+              border: '1.5px solid #111113',
+              borderRadius: '3px',
+            }}
+          >
+            {cloudStatus === 'connected' ? `Cloud: ${roomId}` : `Sync: ${cloudStatus}`}
+          </span>
+        )}
       </div>
 
       <div className="overlay-stage">

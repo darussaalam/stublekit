@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { SessionRecordingArchive } from '../hooks/useSubtitleEngine';
+import type { CloudRelayStatus } from '../services/cloudRelay';
 import type { NativeProcessStats } from '../services/tauriBridge';
 import type { SubtitleSettings } from '../types';
 import { downloadBlob } from '../utils/srt';
@@ -21,6 +22,10 @@ interface OutputGuideModalProps {
   nativeStats?: NativeProcessStats | null;
   micBridgeUrl?: string;
   onOpenMicBridge?: () => void;
+  roomId?: string;
+  cloudStatus?: CloudRelayStatus;
+  overlayConnected?: boolean;
+  onRotateRoomId?: () => void;
 }
 
 export function StudioModal({
@@ -40,6 +45,10 @@ export function StudioModal({
   nativeStats = null,
   micBridgeUrl = '',
   onOpenMicBridge,
+  roomId = '',
+  cloudStatus = 'idle',
+  overlayConnected = false,
+  onRotateRoomId,
 }: OutputGuideModalProps) {
   useEffect(() => {
     if (!mode) return;
@@ -53,12 +62,14 @@ export function StudioModal({
   if (!mode) return null;
 
   const isHttps = window.location.protocol === 'https:';
-  const isStaticHost =
-    !isTauri &&
-    (window.location.hostname.endsWith('.github.io') ||
-      window.location.hostname.endsWith('.pages.dev') ||
-      window.location.hostname.endsWith('.netlify.app') ||
-      window.location.hostname.endsWith('.vercel.app'));
+  const relayLabel =
+    cloudStatus === 'connected'
+      ? overlayConnected
+        ? 'Cloud Terhubung • OBS / Overlay Aktif'
+        : 'Cloud Terhubung • Siap Menerima OBS'
+      : cloudStatus === 'connecting' || cloudStatus === 'reconnecting'
+        ? 'Menghubungkan Cloud Relay...'
+        : 'Standby';
 
   return (
     <div
@@ -91,7 +102,7 @@ export function StudioModal({
         {(mode === 'obs' || mode === 'streamlabs') && (
           <div className="modal-body">
             <p className="modal-desc">
-              URL overlay Stublekit sudah disalin. Tambahkan sebagai <strong>Browser Source</strong> di{' '}
+              URL overlay Stublekit sudah dilengkapi Room ID agar sinkron otomatis antara Chrome dan{' '}
               {mode === 'obs' ? 'OBS Studio' : 'Streamlabs'} dengan background transparan penuh.
             </p>
             <div className="modal-url-row">
@@ -110,20 +121,31 @@ export function StudioModal({
                 Salin URL
               </button>
             </div>
-            {isStaticHost ? (
-              <ul className="modal-steps">
-                <li>1. Klik Add Source lalu pilih Browser Source dan tempel URL di atas (1920x1080).</li>
-                <li>2. Mode GitHub Pages (tanpa server): buka halaman utama Stublekit sebagai Custom Browser Dock di OBS agar sinkron 0ms via BroadcastChannel, atau gunakan tombol TikTok Hijau (Window Capture + Chroma Key) dari Chrome.</li>
-                <li>3. Nonaktifkan "Shutdown source when not visible" agar sinkronisasi tetap siaga.</li>
-              </ul>
-            ) : (
-              <ul className="modal-steps">
-                <li>1. Klik Add Source lalu pilih Browser Source.</li>
-                <li>2. Tempel URL di atas, atur Width 1920 dan Height 1080.</li>
-                <li>3. Nonaktifkan "Shutdown source when not visible" agar sinkronisasi tetap aktif.</li>
-                <li>4. Saat dijalankan lokal (`npm run dev` atau `npm start`), Chrome dan OBS terhubung otomatis via SSE.</li>
-              </ul>
+            {roomId && (
+              <div className="modal-code-box">
+                <div className="inset-flex">
+                  <span className="modal-code-label">
+                    Status: {relayLabel} (Room: {roomId})
+                  </span>
+                  {onRotateRoomId && (
+                    <button
+                      type="button"
+                      className="btn-subtle"
+                      style={{ minHeight: '30px', padding: '3px 10px' }}
+                      onClick={onRotateRoomId}
+                    >
+                      Ganti Room ID
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
+            <ul className="modal-steps">
+              <li>1. Klik Add Source lalu pilih Browser Source.</li>
+              <li>2. Tempel URL di atas, atur Width 1920 dan Height 1080.</li>
+              <li>3. Nonaktifkan "Shutdown source when not visible" dan coba klik Test Animasi / bicara ke mic di Chrome.</li>
+              <li>4. Alternatif tercepat bebas firewall: pakai tombol TikTok Hijau (Window Capture + Chroma Key).</li>
+            </ul>
           </div>
         )}
 
@@ -151,6 +173,13 @@ export function StudioModal({
                 Salin URL
               </button>
             </div>
+            {roomId && (
+              <div className="modal-code-box">
+                <div className="modal-code-label">
+                  Status Cloud Relay: {relayLabel} (Room: {roomId})
+                </div>
+              </div>
+            )}
             <div className="modal-code-box">
               <div className="modal-code-label">Perintah tunnel HTTPS cepat (jika dibutuhkan di lokal):</div>
               <code>npx cloudflared tunnel --url {window.location.origin}</code>
@@ -180,7 +209,9 @@ export function StudioModal({
                     ? `${nativeStats.workingSetMb.toFixed(1)} MB (Port ${nativeStats.relayPort})`
                     : isTauri
                       ? 'Tauri v2 Native (Port 47890)'
-                      : 'BroadcastChannel + SSE'}
+                      : cloudStatus === 'connected'
+                        ? `Cloud Online (${roomId})`
+                        : `Broadcast + Cloud (${cloudStatus})`}
                 </span>
               </div>
             </div>
