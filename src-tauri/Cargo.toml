@@ -1,0 +1,25 @@
+[package]
+name = "kinetic_subtitle_studio"
+version = "1.0.0"
+description = "Kinetic Subtitle Studio Native Desktop"
+authors = ["Kinetic Subtitle Studio"]
+edition = "2021"
+
+[lib]
+name = "kinetic_subtitle_studio_lib"
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7.1", features = [] }
+
+[dependencies]
+tauri = { version = "2.12.1", features = [] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "z"
+strip = true

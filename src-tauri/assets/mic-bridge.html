@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kinetic Mic Bridge (Chrome Speech)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #111216;
+      color: #f4f4f5;
+      font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 520px;
+      background: #17181d;
+      border: 1px solid #2d303b;
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .title-row { display: flex; align-items: center; gap: 10px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; }
+    h1 { margin: 0; font-size: 1rem; font-weight: 800; }
+    p { margin: 0; font-size: 0.82rem; color: #a1a1aa; line-height: 1.5; }
+    label { font-size: 0.75rem; font-weight: 700; color: #a1a1aa; display: block; margin-bottom: 6px; }
+    select {
+      width: 100%;
+      min-height: 40px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      border: 1px solid #2d303b;
+      background: #21232b;
+      color: #f4f4f5;
+      font-weight: 600;
+    }
+    button {
+      width: 100%;
+      min-height: 44px;
+      border: 1px solid #f97316;
+      border-radius: 10px;
+      background: #c94309;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    button.active {
+      background: #065f46;
+      border-color: #34d399;
+    }
+    .box {
+      background: #21232b;
+      border: 1px solid #2d303b;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.86rem;
+    }
+    .err {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(248, 113, 113, 0.5);
+      color: #fecaca;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.78rem;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="title-row">
+      <span class="dot"></span>
+      <h1>Chrome Mic Bridge untuk Desktop App</h1>
+    </div>
+    <p>
+      Biarkan tab Chrome ini terbuka di background. Suara mic akan dikirim instan ke aplikasi desktop Tauri dan overlay OBS / TikTok LIVE Studio.
+    </p>
+    <div>
+      <label for="lang">Bahasa Suara Mic</label>
+      <select id="lang">
+        <option value="id-ID">Indonesia (id-ID)</option>
+        <option value="en-US">English US (en-US)</option>
+        <option value="en-GB">English UK (en-GB)</option>
+        <option value="ms-MY">Melayu (ms-MY)</option>
+        <option value="ja-JP">Jepang (ja-JP)</option>
+        <option value="ko-KR">Korea (ko-KR)</option>
+      </select>
+    </div>
+    <button id="toggleBtn" type="button">MULAI MIC BRIDGE</button>
+    <div id="errBox" class="err"></div>
+    <div class="box">
+      <label>Teks Terakhir Terkirim</label>
+      <div id="lastTxt">Menunggu suara...</div>
+    </div>
+  </main>
+
+  <script>
+    const btn = document.getElementById('toggleBtn');
+    const langSel = document.getElementById('lang');
+    const errBox = document.getElementById('errBox');
+    const lastTxt = document.getElementById('lastTxt');
+    let active = false;
+    let rec = null;
+
+    function push(text, isFinal) {
+      const clean = (text || '').trim();
+      if (!clean) return;
+      lastTxt.textContent = clean;
+      fetch('/api/mic-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: clean, isFinal: Boolean(isFinal), updatedAt: Date.now() })
+      }).catch(() => {});
+    }
+
+    function stop() {
+      active = false;
+      btn.textContent = 'MULAI MIC BRIDGE';
+      btn.classList.remove('active');
+      if (rec) {
+        rec.onend = null;
+        try { rec.stop(); } catch {}
+        rec = null;
+      }
+    }
+
+    function start() {
+      errBox.style.display = 'none';
+      const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Ctor) {
+        errBox.textContent = 'Buka URL ini di Google Chrome atau Microsoft Edge untuk Web Speech API.';
+        errBox.style.display = 'block';
+        return;
+      }
+      active = true;
+      btn.textContent = 'STOP MIC BRIDGE (AKTIF)';
+      btn.classList.add('active');
+
+      const launch = () => {
+        if (!active) return;
+        rec = new Ctor();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = langSel.value;
+        rec.onresult = (ev) => {
+          let interim = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const r = ev.results[i];
+            const txt = r[0] && r[0].transcript ? r[0].transcript.trim() : '';
+            if (!txt) continue;
+            if (r.isFinal) push(txt, true);
+            else interim = txt;
+          }
+          if (interim) push(interim, false);
+        };
+        rec.onerror = (ev) => {
+          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+            errBox.textContent = 'Izin mikrofon ditolak oleh browser.';
+            errBox.style.display = 'block';
+            stop();
+          }
+        };
+        rec.onend = () => {
+          if (active) setTimeout(launch, 25);
+        };
+        try { rec.start(); } catch {}
+      };
+      launch();
+    }
+
+    btn.addEventListener('click', () => {
+      if (active) stop();
+      else start();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stublekit Redirect</title>
+    <script>
+      (function () {
+        var path = window.location.pathname || '/';
+        var base = path.replace(/\/(overlay|mic-bridge)\/?$/i, '/');
+        if (!base.endsWith('/')) base += '/';
+        var params = new URLSearchParams(window.location.search);
+        if (/\/overlay\/?$/i.test(path)) {
+          params.set('mode', 'overlay');
+        } else if (/\/mic-bridge\/?$/i.test(path)) {
+          params.set('micbridge', '1');
+        }
+        var qs = params.toString();
+        window.location.replace(base + (qs ? '?' + qs : ''));
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>
